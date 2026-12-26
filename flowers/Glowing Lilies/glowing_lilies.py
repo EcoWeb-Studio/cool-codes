@@ -74,7 +74,7 @@ MIN_CHAR_SIZE = 7
 LINE_HEIGHT = 0.95
 BOLD = True
 CELL_FILL = 0.45
-SMOOTHING = 0.6
+SMOOTHING = 0.78
 BRIGHTNESS = 1.1
 CHAR_GAIN = 1.0
 EXPOSURE = 1.0
@@ -82,6 +82,9 @@ WHITE_POINT = (520.0, 1800.0)
 NEON_SHARE = 0.45
 GLOW_RADII = (2, 7, 22)
 GLOW_GAINS = (0.40, 0.36, 0.24)
+SWAY_SPEED = 0.85
+SWAY_AMP_DEG = 1.1
+SPARK_SPEED = 1.4
 
 PETAL_PINK, PETAL_DEEP = (242, 98, 162), (208, 46, 124)
 PETAL_RIM, PETAL_MIDRIB, PETAL_THROAT = (255, 228, 242), (255, 196, 218), (255, 232, 224)
@@ -213,6 +216,8 @@ def tube(path: np.ndarray, radius, around: int):
 
 
 def box_blur(light: np.ndarray, radius: int, axis: int) -> np.ndarray:
+    if radius <= 0:
+        return light
     light = np.moveaxis(light, axis, 0)
     edge = np.zeros((radius + 1,) + light.shape[1:], light.dtype)
     total = np.cumsum(np.concatenate([edge, light, edge[:radius]]), axis=0)
@@ -417,24 +422,26 @@ class Greenery:
         seg = np.linalg.norm(np.gradient(path, axis=0), axis=1)
         strength = FIBER_LIGHT * rng.uniform(0.15, 1.0) ** 1.6 * smoothstep(1.0, 0.75, u) * smoothstep(0.0, 0.1, u)
         color = rgb(FIBER_COLORS[rng.choice(len(FIBER_COLORS), p=FIBER_CHANCE)])
-        rng.random(2)  # rastgele sayı sırası desenin parçası; kaldırılırsa lifler değişir
+        rng.random(2)
         return path, color[None] * strength[:, None], seg * FIBER_WIDTH
 
 
-def smoke(x, y, aura) -> np.ndarray:
-    w1, w2 = fbm(x * 1.6, y * 1.6, 4, 21), fbm(x * 1.6 + 5.2, y * 1.6 + 1.3, 4, 23)
-    n0 = fbm(x * 1.8 + 1.4 * w1, y * 0.7 + 1.2 * w2, 5, 25)
-    n1 = fbm(x * 2.4 + 1.6 * w2, y * 0.55 - 0.8 * w1, 4, 29)
-    q1, q2 = fbm(x * 2.0, y * 2.0, 3, 31) - 0.5, fbm(x * 2.0 + 3.3, y * 2.0, 3, 37) - 0.5
-    r0, r1 = fbm(x * 3.0 + 2.0 * w2, y * 2.4, 3, 45), fbm(x * 3.6, y * 3.0 + 2.0 * w1, 3, 47)
-    density = smoothstep(*SMOKE_COVER, fbm(x * 1.1 + 0.6 * w1, y * 0.8, 4, 41))
+def smoke(x, y, aura, phase: float = 0.0) -> np.ndarray:
+    px = x + 0.04 * math.sin(phase * 0.7)
+    py = y - 0.03 * phase
+    w1, w2 = fbm(px * 1.6, py * 1.6, 4, 21), fbm(px * 1.6 + 5.2, py * 1.6 + 1.3, 4, 23)
+    n0 = fbm(px * 1.8 + 1.4 * w1, py * 0.7 + 1.2 * w2, 5, 25)
+    n1 = fbm(px * 2.4 + 1.6 * w2, py * 0.55 - 0.8 * w1, 4, 29)
+    q1, q2 = fbm(px * 2.0, py * 2.0, 3, 31) - 0.5, fbm(px * 2.0 + 3.3, py * 2.0, 3, 37) - 0.5
+    r0, r1 = fbm(px * 3.0 + 2.0 * w2, py * 2.4, 3, 45), fbm(px * 3.6, py * 3.0 + 2.0 * w1, 3, 47)
+    density = smoothstep(*SMOKE_COVER, fbm(px * 1.1 + 0.6 * w1, py * 0.8, 4, 41))
     envelope = SMOKE_AURA * aura ** 0.8 * smoothstep(1.95, 1.40, y) + SMOKE_TOP * smoothstep(0.50, 0.0, y)
-    tint = fbm(x * 2.0 + 9.0, y * 2.0, 3, 43)
+    tint = fbm(px * 2.0 + 9.0, py * 2.0, 3, 43)
     color = mix(rgb(SMOKE_COPPER), rgb(SMOKE_ROSE), smoothstep(0.35, 0.65, tint)) / 255.0
     crest = rgb(SMOKE_CREST) / 255.0 - color
     c, s = math.cos(SMOKE_ANGLE), math.sin(SMOKE_ANGLE)
-    a = TAU * SMOKE_LINES[0] * n0 + 1.2 * (q1 * c + q2 * s) - SMOKE_ANGLE
-    b = TAU * SMOKE_LINES[1] * n1 + 0.8 * (q2 * c - q1 * s) - 2 * SMOKE_ANGLE
+    a = TAU * SMOKE_LINES[0] * n0 + 1.2 * (q1 * c + q2 * s) - SMOKE_ANGLE - phase * 0.35
+    b = TAU * SMOKE_LINES[1] * n1 + 0.8 * (q2 * c - q1 * s) - 2 * SMOKE_ANGLE + phase * 0.25
     gate_a = smoothstep(0.25, 0.95, 0.5 + 0.5 * np.cos(TAU * 2 * r0 + SMOKE_ANGLE))
     gate_b = smoothstep(0.25, 0.95, 0.5 + 0.5 * np.cos(TAU * 2 * r1 - SMOKE_ANGLE))
     wave = 0.5 + 0.5 * np.cos(a)
@@ -466,15 +473,18 @@ class Scene:
         self.green_paint = self.green.color * (self.green.area / self.cell_area)[:, None]
         sx = (np.arange(self.cols) + 0.5) * self.unit[0]
         sy = (np.arange(self.rows) + 0.5) * self.unit[1]
-        x, y = np.meshgrid(0.5 + (sx - 0.5) * VIEW_WIDTH, HALF + (sy - HALF) * VIEW_WIDTH)
-        self.smoke = smoke(x.ravel(), y.ravel(), self._aura())
+        self.smoke_x, self.smoke_y = np.meshgrid(0.5 + (sx - 0.5) * VIEW_WIDTH, HALF + (sy - HALF) * VIEW_WIDTH)
+        self.aura = self._aura()
+        self.smoke = smoke(self.smoke_x.ravel(), self.smoke_y.ravel(), self.aura, 0.0)
         picks = (rng.random((SPARKLES, len(self.lilies))) * [len(l.s) for l in self.lilies]).astype(np.int64)
         self.sparkles = [(np.flatnonzero(rng.random(SPARKLES) < 0.5 + 0.5 * (i == 0)), picks[:, i]) for i in range(len(self.lilies))]
-        self.spark_light = smoothstep(0.6, 1.0, 0.5 + 0.5 * np.sin(rng.uniform(0, TAU, SPARKLES)))
+        self.spark_phase = rng.uniform(0, TAU, SPARKLES).astype(np.float32)
         dust = np.random.default_rng(SEED + 7)
         home = np.array([lily.center for lily in self.lilies] + [self.bud.base], np.float32)
         self.glitter_pos = home[dust.integers(0, len(home), GLITTER)] + dust.normal(0, GLITTER_SPREAD, (GLITTER, 3)).astype(np.float32) * [1.0, 1.2, 0.3]
-        self.glitter_light = smoothstep(0.55, 1.0, 0.5 + 0.5 * np.sin(dust.uniform(0, TAU, GLITTER)))
+        self.glitter_phase = dust.uniform(0, TAU, GLITTER).astype(np.float32)
+        self.prev_color = None
+        self.prev_emit = None
 
     def _aura(self) -> np.ndarray:
         light = np.zeros(self.count, np.float32)
@@ -495,23 +505,26 @@ class Scene:
     def _splat(self, pos: np.ndarray, paint: np.ndarray, group: int) -> None:
         self.batch.append((pos, paint, np.full(len(pos), group * self.count, np.int64)))
 
-    def _flush(self, smoke: np.ndarray):
+    def _flush(self, smoke_field: np.ndarray):
         pos, paint, group = (np.concatenate(p) for p in zip(*self.batch))
         cell, ok = self._cells(pos)
         cell[~ok] = self.count
-        light = smoke.T.copy()
+        light = smoke_field.T.copy()
         for c in range(3):
             light[c] += np.bincount(cell, paint[:, c], self.count + 1)[:-1]
         cell[~ok] = -1
         groups = np.bincount(np.where(ok, cell + group, 4 * self.count), paint @ LUMA, 4 * self.count + 1)[:-1].reshape(4, self.count)
-        groups[SMOKE_M] += smoke @ LUMA
+        groups[SMOKE_M] += smoke_field @ LUMA
         grid = light.reshape(3, self.rows, self.cols)
-        soft = box_blur(box_blur(grid, 1, 1), 1, 2)
+        soft = soft_glow(grid.transpose(1, 2, 0), 1).transpose(2, 0, 1)
         light = (grid + SMOOTHING * (soft - grid)).reshape(3, -1)
         return tone(light.T), np.argmax(groups, axis=0).astype(np.int64)
 
-    def render(self):
-        turn = rotation((0, 0, 1), math.radians(ROLL)) @ rotation((0, 1, 0), math.radians(SWAY))
+    def render(self, t: float = 0.0, dt: float = 0.0):
+        sway = SWAY + SWAY_AMP_DEG * math.sin(t * SWAY_SPEED)
+        roll = ROLL + 0.35 * SWAY_AMP_DEG * math.cos(t * SWAY_SPEED * 0.8)
+        turn = rotation((0, 0, 1), math.radians(roll)) @ rotation((0, 1, 0), math.radians(sway))
+        smoke_field = smoke(self.smoke_x.ravel(), self.smoke_y.ravel(), self.aura, t * 0.22)
         self.batch = []
         self._greenery(turn)
         self._bud(turn)
@@ -525,17 +538,24 @@ class Scene:
             opaque.append(self._anthers(lily, scale, matrix, origin))
             chosen, index = self.sparkles[i]
             sparks.append((pos[index[chosen]], chosen))
-        color, kind = self._flush(self.smoke)
+        color, kind = self._flush(smoke_field)
         for cell, shade, part, alpha in opaque:
             under = color[cell] @ LUMA
             lift = np.clip(ANTHER_LIFT * under / np.maximum(shade @ LUMA, 1.0), 1.0, 2.2)
             target = np.minimum(shade * np.where(part == ANTHER_M, lift, 1.0)[:, None], 255)
             color[cell] = color[cell] + alpha[:, None] * (target - color[cell])
             kind[cell] = np.where(alpha > 0.35, part, kind[cell])
-        self._sparkle(color, kind, sparks)
-        self._star(color, kind, self.glitter_pos, self.glitter_light)
+        spark_light = smoothstep(0.6, 1.0, 0.5 + 0.5 * np.sin(self.spark_phase + t * SPARK_SPEED))
+        glitter_light = smoothstep(0.55, 1.0, 0.5 + 0.5 * np.sin(self.glitter_phase + t * SPARK_SPEED * 0.85))
+        self._sparkle(color, kind, sparks, spark_light)
+        self._star(color, kind, self.glitter_pos, glitter_light)
         neon = mix(color, rgb(NEON_GLOW) * (color @ LUMA / 255.0)[:, None], NEON_SHARE)
         emit = neon * np.array(KIND_GLOW, np.float32)[kind][:, None]
+        if self.prev_color is not None and dt > 0.0:
+            blend = 1.0 - math.exp(-dt * 12.0)
+            color = self.prev_color + blend * (color - self.prev_color)
+            emit = self.prev_emit + blend * (emit - self.prev_emit)
+        self.prev_color, self.prev_emit = color.copy(), emit.copy()
         return color.reshape(self.rows, self.cols, 3), kind.reshape(self.rows, self.cols), emit.reshape(self.rows, self.cols, 3)
 
     def _greenery(self, turn: np.ndarray) -> None:
@@ -565,9 +585,9 @@ class Scene:
         alpha = np.where(soft, ANTHER_BLEND * cover, 1.0)
         return cell[last], color[last], part[last], alpha.astype(np.float32)
 
-    def _sparkle(self, color, kind, sparks) -> None:
+    def _sparkle(self, color, kind, sparks, spark_light) -> None:
         for pos, chosen in sparks:
-            self._star(color, kind, pos, self.spark_light[chosen])
+            self._star(color, kind, pos, spark_light[chosen])
 
     def _star(self, color, kind, pos, light) -> None:
         cell, ok = self._cells(pos)
@@ -586,7 +606,8 @@ class Scene:
 
 
 def load_font(size: int, bold: bool = False) -> pygame.font.Font:
-    return pygame.font.Font(pygame.font.match_font(FONT_NAMES, bold=bold), size)
+    path = pygame.font.match_font(FONT_NAMES, bold=bold)
+    return pygame.font.Font(path, size) if path else pygame.font.SysFont("monospace", size, bold=bold)
 
 
 class Painter:
@@ -596,98 +617,99 @@ class Painter:
         self.canvas = pygame.Surface(self.size, 0, 32)
         size = max(MIN_CHAR_SIZE, round(CHAR_SIZE * self.k))
         font = load_font(size, BOLD)
-        self.cell_w = font.size("0")[0]
+        self.cell_w = max(4, font.size("0")[0])
         self.cell_h = max(1, round(size * LINE_HEIGHT))
-        self.hud_font = load_font(max(11, round(HUD_SIZE * self.k)))
+        self.hud_font = load_font(max(11, round(HUD_SIZE * self.k)), BOLD)
         self.scene = Scene(width, height, self.cell_w, self.cell_h)
         self.grid_size = (self.scene.cols * self.cell_w, self.scene.rows * self.cell_h)
         self.mask = pygame.Surface(self.grid_size, 0, 32)
         self._build_atlas(font)
+        self.hud_text = self.hud_font.render(f"@{USERNAME}", True, HUD_COLOR)
+        self.hud_dim = self.hud_font.render("ESC quit  |  S save", True, HUD_DIM)
 
     def _build_atlas(self, font: pygame.font.Font) -> None:
         chars = sorted(set(" " + "".join(RAMPS)))
         self.blank = chars.index(" ")
-        self.atlas = np.zeros((len(chars), self.cell_w, self.cell_h), np.uint32)
+        self.atlas = np.zeros((len(chars), self.cell_w, self.cell_h), np.uint8)
         for i, ch in enumerate(chars):
             cell = pygame.Surface((self.cell_w, self.cell_h), 0, 32)
             glyph = font.render(ch, True, (255, 255, 255))
             cell.blit(glyph, (0, (self.cell_h - glyph.get_height()) // 2))
             ink = pygame.surfarray.array3d(cell)[:, :, 0] / 255.0
             fill = 0.0 if ch == " " else CELL_FILL
-            self.atlas[i] = np.rint(255 * (fill + (1 - fill) * ink)).astype(np.uint32) * 0x010101
+            self.atlas[i] = np.rint(255 * (fill + (1 - fill) * ink)).astype(np.uint8)
         self.ramp_len = np.array([len(r) for r in RAMPS])
         self.ramps = np.zeros((len(RAMPS), self.ramp_len.max()), np.int64)
         for i, ramp in enumerate(RAMPS):
             self.ramps[i, :len(ramp)] = [chars.index(c) for c in ramp]
 
-    def draw(self) -> pygame.Surface:
-        color, kind, emit = self.scene.render()
+    def _glow(self, emit: np.ndarray) -> pygame.Surface:
+        acc = np.zeros_like(emit, np.float32)
+        for radius, gain in zip(GLOW_RADII, GLOW_GAINS):
+            acc += soft_glow(emit, max(1, round(radius * self.k / self.cell_w))) * gain
+        glow_u8 = np.clip(acc * 0.35, 0, 255).astype(np.uint8)
+        surf = pygame.surfarray.make_surface(np.transpose(glow_u8, (1, 0, 2)))
+        return pygame.transform.smoothscale(surf, self.size).convert(self.canvas)
+
+    def draw(self, t: float = 0.0, dt: float = 0.0) -> pygame.Surface:
+        color, kind, emit = self.scene.render(t=t, dt=dt)
         color = np.clip(color * BRIGHTNESS, 0, 255)
         light = color @ LUMA
         level = np.clip(light / 255.0 * CHAR_GAIN, 0, 0.999)
         char = self.ramps[kind, (level * self.ramp_len[kind]).astype(np.int64)]
         char[light < 7] = self.blank
-        pixels = self.atlas[char.T].transpose(0, 2, 1, 3).reshape(self.grid_size)
-        pygame.surfarray.blit_array(self.mask, pixels)
-        tint = pygame.surfarray.make_surface(color.astype(np.uint8).transpose(1, 0, 2))
-        tint = pygame.transform.scale(tint, self.grid_size).convert(self.mask)
-        self.mask.blit(tint, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+
+        mask_2d = self.atlas[char.T].transpose(0, 2, 1, 3).reshape(self.grid_size)
+        tint_u8 = color.astype(np.uint8)
+        tint_surf = pygame.surfarray.make_surface(np.transpose(tint_u8, (1, 0, 2)))
+        tint_grid = pygame.transform.smoothscale(tint_surf, self.grid_size)
+        tint_arr = pygame.surfarray.array3d(tint_grid).astype(np.float32)
+        masked_arr = np.clip(tint_arr * (mask_2d[:, :, None] / 255.0), 0, 255).astype(np.uint8)
+
+        self.mask.fill((0, 0, 0))
+        mask_rgb = pygame.surfarray.pixels3d(self.mask)
+        mask_rgb[:] = masked_arr
+        del mask_rgb
+
         self.canvas.fill(BACKGROUND)
-        self.canvas.blit(self._glow(emit), (0, 0))
-        self.canvas.blit(self.mask, (0, 0), special_flags=pygame.BLEND_RGB_MAX)
-        self._draw_hud(int((char != self.blank).sum()))
+        glow_surf = self._glow(emit)
+        self.canvas.blit(glow_surf, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+        self.canvas.blit(self.mask, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+        self.canvas.blit(self.hud_text, (HUD_MARGIN, self.size[1] - HUD_MARGIN - self.hud_text.get_height()))
+        self.canvas.blit(self.hud_dim, (self.size[0] - HUD_MARGIN - self.hud_dim.get_width(),
+                                         self.size[1] - HUD_MARGIN - self.hud_dim.get_height()))
         return self.canvas
-
-    def _glow(self, emit: np.ndarray) -> pygame.Surface:
-        emit = emit.astype(np.float32)
-        rows, cols = emit.shape[0] // 2 * 2, emit.shape[1] // 2 * 2
-        half = emit[:rows, :cols].reshape(rows // 2, 2, cols // 2, 2, 3).mean(axis=(1, 3))
-        wide = sum(gain * soft_glow(half, max(1, radius // 2)) for radius, gain in zip(GLOW_RADII[1:], GLOW_GAINS[1:]))
-        light = GLOW_GAINS[0] * soft_glow(emit, GLOW_RADII[0])
-        light[:rows, :cols] += np.repeat(np.repeat(wide, 2, axis=0), 2, axis=1)
-        image = np.clip(rgb(BACKGROUND) + light, 0, 255).astype(np.uint8).transpose(1, 0, 2)
-        return pygame.transform.smoothscale(pygame.surfarray.make_surface(image), self.grid_size)
-
-    def _draw_hud(self, letters: int) -> None:
-        font, margin = self.hud_font, round(HUD_MARGIN * self.k)
-        line = round(font.get_linesize() * 1.25)
-        lines = ((USERNAME, HUD_COLOR),
-                 ("bloom  96%   glow 100%", HUD_DIM),
-                 (f"letters {letters:,}", HUD_DIM))
-        top = self.size[1] - margin - line * len(lines)
-        shadow = max(1, round(2 * self.k))
-        for i, (s, color) in enumerate(lines):
-            self.canvas.blit(font.render(s, True, BACKGROUND), (margin + shadow, top + i * line + shadow))
-            self.canvas.blit(font.render(s, True, color), (margin, top + i * line))
-
-
-def show(image: pygame.Surface) -> None:
-    desk_w, desk_h = pygame.display.get_desktop_sizes()[0]
-    fit = min(1.0, desk_w * 0.95 / image.get_width(), desk_h * 0.88 / image.get_height())
-    size = (round(image.get_width() * fit), round(image.get_height() * fit))
-    window = pygame.display.set_mode(size)
-    window.blit(pygame.transform.smoothscale(image, size), (0, 0))
-    pygame.display.flip()
-    while True:
-        event = pygame.event.wait()
-        if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
-            return
 
 
 def main() -> None:
-    os.environ.setdefault("SDL_WINDOWS_DPI_AWARENESS", "permonitorv2")
     pygame.init()
-    try:
-        pygame.display.set_mode((1, 1), pygame.HIDDEN)
-        print("Görsel çiziliyor...")
-        image = Painter(WIDTH, HEIGHT).draw()
-        path = Path(__file__).with_suffix(".png")
-        pygame.image.save(image, str(path))
-        print(f"Kaydedildi: {path}")
-        pygame.display.set_caption(f"{path.name} - kapatmak için Esc")
-        show(image)
-    finally:
-        pygame.quit()
+    pygame.font.init()
+    screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    pygame.display.set_caption(f"Glowing Lilies - {USERNAME}")
+
+    painter = Painter(WIDTH, HEIGHT)
+    clock = pygame.time.Clock()
+    elapsed = 0.0
+    running = True
+
+    while running:
+        dt = min(clock.tick(60) / 1000.0, 0.1)
+        elapsed += dt
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    running = False
+                elif event.key == pygame.K_s:
+                    out_path = Path(os.environ.get("OUTPUT", "glowing_lilies_ascii.png"))
+                    pygame.image.save(painter.draw(t=elapsed, dt=dt), str(out_path))
+
+        frame = painter.draw(t=elapsed, dt=dt)
+        screen.blit(frame, (0, 0))
+        pygame.display.flip()
+
+    pygame.quit()
 
 
 if __name__ == "__main__":

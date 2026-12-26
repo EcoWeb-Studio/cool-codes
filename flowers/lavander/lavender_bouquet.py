@@ -72,19 +72,19 @@ TWINE_TAILS = (
     ((0, 0, 0), (22, 26, 0), (60, 78, -4), (120, 140, -8), (200, 186, -10), (262, 196, -12)),
 )
 TAG_SIZE, TAG_HOLE, TAG_CHAMFER = (42.0, 104.0), 9.0, 9.0
-TAG_ANGLE, TAG_YAW = 0.38454, 0.18  # etiketin ipte asılı durduğu açı (radyan)
+TAG_ANGLE, TAG_YAW = 0.38454, 0.18
 
 SWAY, SWAY_LAG = 7.0, 0.006
-SWAY_BEND = 2.855993  # başakların rüzgârla eğildiği yön (radyan)
+SWAY_BEND = 2.855993
 SWAY_FROM, SWAY_FULL, SWAY_DIP = 640.0, 330.0, 0.20
-WAVE_SHIFT = 0.727273  # yıldız, koku ve parıltı dalgalarının dizideki yeri
+WAVE_SHIFT = 0.727273
 SCENT = 120
 SCENT_RISE, SCENT_DRIFT, SCENT_CURL = (130.0, 280.0), 30.0, (8.0, 22.0)
 SCENT_SIZE, SCENT_LIGHT = (1.0, 2.5), 1.6
 STARS, STAR_LIGHT = 150, 0.38
 SMOKE_LIGHT, SMOKE_LINES, SMOKE_REACH = 0.55, (2, 6), 0.16
 SMOKE_CLOUDS = (((360.0, 430.0), (250.0, 190.0), 1.0), ((356.0, 780.0), (170.0, 200.0), 0.6))
-SMOKE_ANGLE = 4.569589  # sisin kıvrımlarının döndüğü açı (radyan)
+SMOKE_ANGLE = 4.569589
 HALO_LIGHT = 0.10
 SPARKLES = 36
 SPARKLE_REACH = (10.0, 26.0)
@@ -277,7 +277,6 @@ class Mist:
         self.color = mix(tone(SMOKE_VIOLET), tone(SMOKE_BLUE), smoothstep(0.38, 0.62, fbm(u * 1.8 + 9, w * 1.8, 3, 43)))
 
     def light(self) -> np.ndarray:
-        # Sis iki katmandır: geniş bir perde ve onun içinde ince, parlak kıvrımlar.
         c, s = math.cos(SMOKE_ANGLE), math.sin(SMOKE_ANGLE)
         along, across = self.drift
         veil = 0.5 + 0.5 * np.cos(TAU * SMOKE_LINES[0] * self.wide + 1.6 * (along * c + across * s) - SMOKE_ANGLE)
@@ -310,7 +309,6 @@ class Scene:
         self.mist = Mist(*np.meshgrid(x, y))
 
     def project(self, place: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        # Her pikselde kameraya en yakın nokta kalır (derinliğe göre sıralanıp üst üste yazılır).
         spot = np.floor(place[:, :2] * self.k + self.shift).astype(np.int32)
         inside = np.flatnonzero((spot >= 0).all(axis=1) & (spot[:, 0] < self.width) & (spot[:, 1] < self.height))
         depth = ((place[inside, 2] + 400) * 60).clip(0, 65535).astype(np.uint16)
@@ -324,7 +322,6 @@ class Scene:
         return CONE_RADIUS[1] * (1 + CONE_SKEW[0] * np.cos(angle - CONE_SKEW[1]))
 
     def _build_spikes(self, rng: np.random.Generator) -> None:
-        # Başaklar altın açıyla dağılır; her sap düğümden çıkıp külahın ağzından dışarı kıvrılır.
         order = (np.arange(SPIKES) + 0.5) / SPIKES
         theta = SPIKE_SPREAD * np.sqrt(order) * rng.uniform(0.94, 1.04, SPIKES)
         turn = np.arange(SPIKES) * GOLDEN + rng.normal(0, 0.12, SPIKES)
@@ -366,9 +363,8 @@ class Scene:
         self.stem_color = np.concatenate(colors)
 
     def _build_florets(self, rng: np.random.Generator) -> None:
-        # Başak başı, sapın etrafında halkalar (whorl) hâlinde dizilmiş küçük çiçek kürelerinden oluşur.
         centers, sizes, colors, alongs = [], [], [], []
-        for i, ((line, s, along), head) in enumerate(zip(self.lines, self.heads)):
+        for (line, s, along), head in zip(self.lines, self.heads):
             count = max(5, round(head / WHORL_GAP))
             share = (np.arange(count) / (count - 1)) ** WHORL_SPACING
             spots = s[-1] - 1.5 - head * share
@@ -407,7 +403,6 @@ class Scene:
         return self.knot + self.axis * (CONE_HEIGHT * u)[..., None] + radius[..., None] * side
 
     def _build_film(self, rng: np.random.Generator) -> None:
-        # Selofan, kırışıklıklar eklenmiş eğik bir külahtır; ağzı köşeli, altı etek gibi açılır.
         cols = math.ceil(TAU * CONE_RADIUS[1] * 1.15 * self.density * 1.1)
         rows = math.ceil(CONE_HEIGHT * (1 + SKIRT) * self.density * 1.25)
         angle = np.linspace(0, TAU, cols, endpoint=False, dtype=np.float32)[None]
@@ -445,10 +440,9 @@ class Scene:
         return color.astype(np.float32), alpha.astype(np.float32)
 
     def _build_twine(self) -> None:
-        # Sicim düğüme sarmal olarak dolanır, sonra fiyonk halkaları ve iki uç olarak sarkar.
         turn = np.linspace(0, TAU * TWINE_TURNS, math.ceil(TAU * TWINE_TURNS * 26 * self.density))
         offset = TWINE_BAND * (turn / (TAU * TWINE_TURNS) - 0.5)
-        helix = self.knot + self.axis * offset[:, None] - (0, 0, 0)
+        helix = self.knot + self.axis * offset[:, None]
         side = np.cos(turn)[:, None] * np.array([1, 0, 0], np.float32) + np.sin(turn)[:, None] * self.depth_way
         helix = (helix + (CONE_RADIUS[0] + TWINE_RADIUS + 0.5) * side).astype(np.float32)
         tie = self.knot + np.array([TWINE_KNOT[0], TWINE_KNOT[1], CONE_RADIUS[0] + TWINE_KNOT[2]], np.float32)
@@ -467,7 +461,6 @@ class Scene:
         self.twine_shade = (0.82 + 0.18 * np.sin(twist / 3.0)).astype(np.float32)
 
     def _build_specks(self, rng: np.random.Generator) -> None:
-        # Arka plandaki yıldızlar, başaklardan yükselen koku zerreleri ve dört köşeli parıltılar.
         self.star_place = np.stack([rng.uniform(-260, FRAME_WIDTH + 260, STARS), rng.uniform(-120, 1560, STARS)], -1)
         self.star_size, light = rng.uniform(0.5, 1.2, STARS), rng.uniform(0.3, 1.0, STARS) ** 2
         rate, offset = rng.integers(1, 4, STARS), rng.random(STARS)
@@ -483,7 +476,7 @@ class Scene:
                                      start[:, 1] - rise * climb], -1)
         self.scent_light = SCENT_LIGHT * np.sin(math.pi * climb) ** 1.4 * (0.6 + 0.4 * np.sin(TAU * (3 * climb + twirl)))
         rng.choice(top, 90)
-        rng.random(450)  # rastgele sayı sırası korunur; parıltıların yerleri değişmesin
+        rng.random(450)
         spots = []
         for number in range(SPARKLES):
             if number % 4 == 3:
@@ -513,7 +506,6 @@ class Scene:
         self._florets(cloud)
         self._twine(cloud)
         pixel, traits, kind = cloud.flatten(self)
-        # Komşularından daha geride kalan noktalar kararır: başakların arasındaki kuytular gölgelenir.
         depth = np.full(self.width * self.height, NOOK_FLOOR, np.float32)
         depth[pixel] = traits[:, DEPTH]
         around = soft_blur(depth.reshape(self.height, self.width), max(1, round(NOOK_RADIUS * self.k / 1.7))).ravel()
@@ -532,7 +524,6 @@ class Scene:
         return color + traits[:, GLOW, None] * tone(GLOW_COLOR) * (0.4 + 0.6 * hue)
 
     def breeze(self, x, y):
-        # Başakların üst kısmı yana kayar; düğümün altı yerinde kalır.
         weight = smoothstep(SWAY_FROM, SWAY_FULL, y)
         bend = SWAY_BEND - SWAY_LAG * TAU * x
         across = SWAY * weight * (np.sin(bend) + 0.3 * np.sin(2 * bend + 1.3))
@@ -546,7 +537,7 @@ class Scene:
         slack = math.ceil(1.6 * SWAY * self.k) + 2
         top, bottom = max(0, rows[0] - slack), min(self.height, round(SWAY_FROM * self.k + self.shift[1]) + 2)
         left, right = max(0, cols[0] - slack), min(self.width, cols[-1] + slack + 1)
-        if bottom <= top:
+        if bottom <= top or right <= left:
             return image, kind, depth
         y, x = np.arange(top, bottom, dtype=np.float32), np.arange(left, right, dtype=np.float32)
         shrink = 6
@@ -564,7 +555,8 @@ class Scene:
             moves.append(upper * (1 - fy) + lower * fy)
         sx = np.clip(x[None] - moves[0], 0, self.width - 1.01).ravel()
         sy = np.clip(y[:, None] - moves[1], 0, self.height - 1.01).ravel()
-        ix, iy = sx.astype(np.int64), sy.astype(np.int64)
+        ix = np.clip(sx.astype(np.int64), 0, self.width - 2)
+        iy = np.clip(sy.astype(np.int64), 0, self.height - 2)
         fx, fy = (sx - ix)[:, None].astype(np.float32), (sy - iy)[:, None].astype(np.float32)
         base, flat = iy * self.width + ix, image.reshape(-1, 3)
         upper = flat.take(base, axis=0) * (1 - fx) + flat.take(base + 1, axis=0) * fx
@@ -578,7 +570,6 @@ class Scene:
         return image, kind, depth
 
     def _tag(self, image, kind, depth) -> None:
-        # Kâğıt etiket, sicimin kısa ucuna asılı, köşeleri kesik ve hafif bükülmüş bir yüzeydir.
         width, tall = TAG_SIZE
         u = np.linspace(-width / 2, width / 2, math.ceil(width * self.density * 1.3), dtype=np.float32)[None]
         v = np.linspace(0, tall, math.ceil(tall * self.density * 1.3), dtype=np.float32)[:, None]
@@ -593,275 +584,187 @@ class Scene:
         cloud = Cloud()
         cloud.add(place[keep], TAG_M, normal[keep], color[keep], 0.3, 0.0)
         pixel, traits, kinds = cloud.flatten(self)
-        front = traits[:, DEPTH] > depth.ravel()[pixel]
-        pixel, traits = pixel[front], traits[front]
-        image.reshape(-1, 3)[pixel] = self._shade(traits, kinds[front])
-        kind.reshape(-1)[pixel] = TAG_M
-        depth.reshape(-1)[pixel] = traits[:, DEPTH]
+        if not len(pixel):
+            return
+        flat_depth = depth.ravel()
+        front = traits[:, DEPTH] > flat_depth[pixel]
+        pixel, traits, kinds = pixel[front], traits[front], kinds[front]
+        shaded = self._shade(traits, kinds)
+        flat_img = image.reshape(-1, 3)
+        flat_kind = kind.ravel()
+        flat_img[pixel] = shaded
+        flat_kind[pixel] = kinds
+        flat_depth[pixel] = traits[:, DEPTH]
 
-    def _film(self, image, kind, depth) -> None:
-        # Selofan yarı saydamdır: arkasındaki renk alfa oranında görünür, üstüne parlaklık eklenir.
-        pixel, color, alpha, far = self.film
-        flat, kinds = image.reshape(-1, 3), kind.reshape(-1)
-        front = far > depth.reshape(-1)[pixel]
-        pixel, color, alpha = pixel[front], color[front], alpha[front]
-        behind = flat[pixel]
-        mixed = behind * (1 - alpha[:, None]) + color
-        flat[pixel] = mixed
-        over = (kinds[pixel] <= SMOKE_M) | (color @ LUMA > behind @ LUMA * (1 - alpha))
-        kinds[pixel[over]] = WRAP_M
+    def _splat_points(self, canvas: np.ndarray, kind_grid: np.ndarray, places: np.ndarray, radii: np.ndarray,
+                      color: tuple[int, int, int], weights: np.ndarray, kind_id: int) -> None:
+        spots = places * self.k + self.shift
+        tone_col = tone(color)
+        for (px, py), r, w in zip(spots, radii, weights):
+            if w <= 1e-4:
+                continue
+            rad = max(1.0, float(r) * self.k)
+            x0, x1 = max(0, math.floor(px - rad)), min(self.width, math.ceil(px + rad) + 1)
+            y0, y1 = max(0, math.floor(py - rad)), min(self.height, math.ceil(py + rad) + 1)
+            if x0 >= x1 or y0 >= y1:
+                continue
+            yy, xx = np.mgrid[y0:y1, x0:x1]
+            dist2 = (xx - px) ** 2 + (yy - py) ** 2
+            mask = np.exp(-dist2 / (2.0 * max(0.6, rad * 0.5) ** 2)) * float(w)
+            canvas[y0:y1, x0:x1] += mask[..., None] * tone_col
+            hit = mask > 0.25
+            kind_grid[y0:y1, x0:x1][hit] = kind_id
 
-    def render(self):
-        pixel, lit, kinds, depths = self._base()
-        image = np.zeros((self.width * self.height, 3), np.float32)
-        kind = np.zeros(self.width * self.height, np.uint8)
-        depth = np.full(self.width * self.height, NOOK_FLOOR, np.float32)
-        image[pixel] = lit
-        kind[pixel], depth[pixel] = kinds, depths
-        shape = (self.height, self.width)
-        image, kind, depth = self._sway(image.reshape(*shape, 3), kind.reshape(shape), depth.reshape(shape))
+    def _sparkles(self, canvas: np.ndarray, kind_grid: np.ndarray) -> None:
+        spots = self.sparkle_place * self.k + self.shift
+        tone_col = tone(SPARKLE_COLOR)
+        for (px, py), reach, glow in zip(spots, self.sparkle_reach, self.sparkle_glow):
+            if glow <= 1e-3:
+                continue
+            rad = max(2.0, float(reach) * self.k * 0.45)
+            x0, x1 = max(0, math.floor(px - rad)), min(self.width, math.ceil(px + rad) + 1)
+            y0, y1 = max(0, math.floor(py - rad)), min(self.height, math.ceil(py + rad) + 1)
+            if x0 >= x1 or y0 >= y1:
+                continue
+            yy, xx = np.mgrid[y0:y1, x0:x1]
+            dx, dy = np.abs(xx - px), np.abs(yy - py)
+            arm_x = np.exp(-dy / max(0.6, SPARKLE_WIDTH * self.k * 0.5)) * np.exp(-dx / max(1.0, rad * 0.55))
+            arm_y = np.exp(-dx / max(0.6, SPARKLE_WIDTH * self.k * 0.5)) * np.exp(-dy / max(1.0, rad * 0.55))
+            cross = np.maximum(arm_x, arm_y) * float(glow) * SPARKLE_LIGHT
+            canvas[y0:y1, x0:x1] += cross[..., None] * tone_col
+            kind_grid[y0:y1, x0:x1][cross > 0.35] = SPARK_M
+
+    def _upscale_rgb(self, arr: np.ndarray) -> np.ndarray:
+        rgb_u8 = np.clip(arr * 255.0, 0, 255).astype(np.uint8)
+        surf = pygame.surfarray.make_surface(np.transpose(rgb_u8, (1, 0, 2)))
+        scaled = pygame.transform.smoothscale(surf, (self.width, self.height))
+        return pygame.surfarray.array3d(scaled).transpose(1, 0, 2).astype(np.float32) / 255.0
+
+    def render_hdr(self) -> tuple[np.ndarray, np.ndarray]:
+        base_pixel, base_color, base_kind, base_depth = self._base()
+        image = np.zeros((self.height, self.width, 3), np.float32)
+        kind = np.zeros((self.height, self.width), np.uint8)
+        depth = np.full((self.height, self.width), NOOK_FLOOR, np.float32)
+        image.reshape(-1, 3)[base_pixel] = base_color
+        kind.ravel()[base_pixel] = base_kind
+        depth.ravel()[base_pixel] = base_depth
+
+        image, kind, depth = self._sway(image, kind, depth)
         self._tag(image, kind, depth)
-        self.image, self.kind = image.reshape(-1, 3), kind.reshape(-1)
-        self._smoke()
-        self._stars()
-        self._film(image, kind, depth)
-        scent = self._scent()
-        self._sparkle()
-        return image, kind, SPIKES, scent
 
-    def _spot(self, x: float, y: float, reach: int):
-        left, right = max(0, int(x) - reach), min(self.width, int(x) + reach + 1)
-        top, bottom = max(0, int(y) - reach), min(self.height, int(y) + reach + 1)
-        if left >= right or top >= bottom:
-            return None
-        dx, dy = np.abs(np.arange(left, right) + 0.5 - x)[None], np.abs(np.arange(top, bottom) + 0.5 - y)[:, None]
-        return dx, dy, (np.arange(top, bottom)[:, None] * self.width + np.arange(left, right)).ravel()
+        film_pixel, film_color, film_alpha, film_depth = self.film
+        if len(film_pixel):
+            flat_img = image.reshape(-1, 3)
+            flat_kind = kind.ravel()
+            flat_depth = depth.ravel()
+            a = film_alpha[:, None]
+            flat_img[film_pixel] = flat_img[film_pixel] * (1.0 - a) + film_color * a
+            front = film_depth >= flat_depth[film_pixel] - 2.0
+            flat_kind[film_pixel[front]] = WRAP_M
 
-    def _dot(self, place, size: float, light: float, color: np.ndarray, kind: int = SCENT_M, empty_only: bool = False) -> None:
-        x, y = np.asarray(place[:2]) * self.k + self.shift
-        size = max(0.75, size * self.k)
-        spot = self._spot(x, y, math.ceil(2.5 * size))
-        if spot:
-            dx, dy, target = spot
-            glow = (light * np.exp(-(dx ** 2 + dy ** 2) / size ** 2)).ravel().astype(np.float32)
-            if empty_only:
-                glow = glow * (self.kind[target] <= SMOKE_M)
-            self.image[target] += glow[:, None] * color
-            self.kind[target[glow > 0.22]] = kind
+        mist_full = self._upscale_rgb(self.mist.light())
+        image = image + mist_full
+        kind[np.where((kind == NONE_M) & (mist_full.max(axis=2) > 0.08))] = SMOKE_M
 
-    def _stars(self) -> None:
-        for i in np.flatnonzero(self.star_light > 0.03):
-            self._dot(self.star_place[i], self.star_size[i], float(self.star_light[i]), tone(STAR_COLOR), STAR_M, True)
+        self._splat_points(image, kind, self.star_place, self.star_size, STAR_COLOR, self.star_light, STAR_M)
+        self._splat_points(image, kind, self.scent_place, self.scent_size, SCENT_COLOR, self.scent_light, SCENT_M)
+        self._sparkles(image, kind)
 
-    def _scent(self) -> float:
-        light = self.scent_light
-        for i in np.flatnonzero(light > 0.04):
-            self._dot(self.scent_place[i], self.scent_size[i], float(light[i]), tone(SCENT_COLOR))
-        return min(1.0, float(light.sum()) / (0.5 * SCENT * SCENT_LIGHT))
-
-    def _smoke(self) -> None:
-        mist = self.mist.light()
-        mist = np.repeat(np.repeat(mist, CELL_SAMPLES[1], 0)[:self.height], CELL_SAMPLES[0], 1)[:, :self.width].reshape(-1, 3)
-        empty = np.flatnonzero((self.kind == NONE_M) & (mist.max(axis=1) > 0.01))
-        self.image[empty] += mist[empty]
-        self.kind[empty] = SMOKE_M
-
-    def _sparkle(self) -> None:
-        glow = self.sparkle_glow
-        dx, dy = self.breeze(self.sparkle_place[:, 0], self.sparkle_place[:, 1])
-        for i in np.flatnonzero(glow > 0.03):
-            x, y = (self.sparkle_place[i] + (dx[i], dy[i])) * self.k + self.shift
-            self._star(x, y, self.sparkle_reach[i], float(glow[i]), tone(SPARKLE_COLOR))
-
-    def _star(self, x: float, y: float, reach: float, light: float, color: np.ndarray) -> None:
-        arm = reach * self.k * (0.45 + 0.55 * light)
-        spot = self._spot(x, y, math.ceil(1.5 * arm))
-        if not spot:
-            return
-        dx, dy, target = spot
-        thin = max(0.6, SPARKLE_WIDTH * self.k)
-        star = np.exp(-(dy / thin) ** 2 - (dx / (0.55 * arm)) ** 2) + np.exp(-(dx / thin) ** 2 - (dy / (0.55 * arm)) ** 2)
-        star += 0.8 * np.exp(-(dx ** 2 + dy ** 2) / (2.2 * self.k) ** 2)
-        star = (SPARKLE_LIGHT * light * star).ravel().astype(np.float32)
-        self.image[target] += star[:, None] * color
-        self.kind[target[star > 0.35]] = SPARK_M
+        bloom_src = np.clip(image - BLOOM_THRESHOLD, 0.0, BLOOM_CEILING)
+        bloom_small = bloom_src[::BLOOM_SCALE, ::BLOOM_SCALE]
+        bloom = np.zeros_like(bloom_small)
+        for radius, gain in zip(BLOOM_RADII, BLOOM_GAINS):
+            bloom += soft_blur(bloom_small, max(1, radius // BLOOM_SCALE)) * gain
+        bloom_full = self._upscale_rgb(bloom)
+        image = image + bloom_full * np.array(BLOOM_TINT, np.float32)
+        return np.clip(image * BRIGHTNESS, 0.0, LIGHT_RANGE), kind
 
 
-def load_font(size: int, bold: bool = False) -> pygame.font.Font:
-    return pygame.font.Font(pygame.font.match_font(FONT_NAMES, bold=bold), size)
+def load_font(size: int) -> pygame.font.Font:
+    for name in (n.strip() for n in FONT_NAMES.split(",")):
+        path = pygame.font.match_font(name, bold=BOLD)
+        if path:
+            return pygame.font.Font(path, size)
+    return pygame.font.SysFont("monospace", size, bold=BOLD)
 
 
-class Painter:
-    def __init__(self, width: int, height: int):
-        self.size = (width, height)
-        self.k = width / WIDTH
-        self.canvas = pygame.Surface(self.size, 0, 32)
-        size = max(5, round(CHAR_SIZE * self.k))
-        font = load_font(size, BOLD)
-        self.cell_w = font.size("0")[0]
-        self.cell_h = max(1, round(size * LINE_HEIGHT))
-        self.cols, self.rows = width // self.cell_w, height // self.cell_h
-        self.grid_size = (self.cols * self.cell_w, self.rows * self.cell_h)
-        self.hud_font = load_font(max(11, round(HUD_SIZE * self.k)))
-        self.sample = (self.cols * CELL_SAMPLES[0], self.rows * CELL_SAMPLES[1])
-        self.scene = Scene(self.sample[0], round(self.sample[0] * self.grid_size[1] / self.grid_size[0]))
-        self._build_atlas(font)
-        self._build_letters()
-        self._build_bloom()
+def render_ascii_surface(hdr: np.ndarray, kind: np.ndarray, font: pygame.font.Font) -> pygame.Surface:
+    cell_w = max(4, round(CHAR_SIZE * 0.62))
+    cell_h = max(6, round(CHAR_SIZE * LINE_HEIGHT))
+    cols = WIDTH // cell_w
+    rows = HEIGHT // cell_h
 
-    def _build_atlas(self, font: pygame.font.Font) -> None:
-        self.chars = sorted(set(" " + "".join(WORDS.values()) + EDGE_CHARS))
-        self.blank = self.chars.index(" ")
-        self.atlas = np.zeros((len(self.chars), self.cell_w, self.cell_h), np.uint32)
-        shapes = np.zeros((len(self.chars), CELL_SAMPLES[0] * CELL_SAMPLES[1]), np.float32)
-        for i, char in enumerate(self.chars):
-            cell = pygame.Surface((self.cell_w, self.cell_h), 0, 32)
-            glyph = font.render(char, True, (255, 255, 255))
-            cell.blit(glyph, (0, (self.cell_h - glyph.get_height()) // 2))
-            self.atlas[i] = pygame.surfarray.array3d(cell)[:, :, 0].astype(np.uint32) * 0x010101
-            small = pygame.transform.smoothscale(cell, CELL_SAMPLES)
-            shapes[i] = pygame.surfarray.array3d(small)[:, :, 0].T.ravel() / 255.0
-        self.edge_codes = np.array([self.chars.index(char) for char in dict.fromkeys(EDGE_CHARS)])
-        shapes = shapes[self.edge_codes]
-        shapes = shapes - shapes.mean(axis=1, keepdims=True)
-        self.edge_shapes = (shapes / np.maximum(np.linalg.norm(shapes, axis=1, keepdims=True), 1e-6)).T
+    glyphs = {}
+    for ch in set(EDGE_CHARS) | set("".join(WORDS.values())) | set(" .:-=+*#%@"):
+        surf = font.render(ch, True, (255, 255, 255))
+        glyphs[ch] = pygame.transform.smoothscale(surf, (cell_w, cell_h))
 
-    def _build_letters(self) -> None:
-        row, col = np.mgrid[0:self.rows, 0:self.cols]
-        self.letters = np.full((SPARK_M + 1, self.rows, self.cols), self.blank, np.int64)
-        for kind, word in WORDS.items():
-            codes = np.array([self.chars.index(char) for char in word])
-            self.letters[kind] = codes[(col + 5 * row) % len(word)]
+    ramp = " .:-=+*#%@"
+    out = pygame.Surface((WIDTH, HEIGHT))
+    out.fill(BACKGROUND)
 
-    def _build_bloom(self) -> None:
-        self.shrink = max(1, round(BLOOM_SCALE * self.scene.width / WIDTH))
-        self.small = tuple(math.ceil(side / self.shrink) for side in (self.scene.height, self.scene.width))
-        self.lerp = []
-        for full, small in zip((self.scene.height, self.scene.width), self.small):
-            place = np.clip((np.arange(full) + 0.5) / self.shrink - 0.5, 0, small - 1)
-            low = np.minimum(place.astype(np.int64), small - 2)
-            self.lerp.append((low, (place - low).astype(np.float32)))
-
-    def _bloom(self, image: np.ndarray) -> np.ndarray:
-        rows, cols = self.small
-        padded = np.zeros((rows * self.shrink, cols * self.shrink, 3), np.float32)
-        padded[:image.shape[0], :image.shape[1]] = np.minimum(image, BLOOM_CEILING)
-        small = padded.reshape(rows, self.shrink, cols, self.shrink, 3).mean(axis=(1, 3))
-        peak = small.max(axis=2, keepdims=True)
-        bright = small * np.clip((peak - BLOOM_THRESHOLD) / (1 - BLOOM_THRESHOLD), 0, 1)
-        glow = sum(gain * soft_blur(bright, max(1, round(radius * self.scene.width / WIDTH * BLOOM_SCALE / self.shrink))) for radius, gain in zip(BLOOM_RADII, BLOOM_GAINS))
-        glow = np.maximum(glow * np.array(BLOOM_TINT, np.float32) - 0.003, 0)
-        (low, part), (left, share) = self.lerp
-        glow = glow[low] * (1 - part)[:, None, None] + glow[low + 1] * part[:, None, None]
-        return glow[:, left] * (1 - share)[None, :, None] + glow[:, left + 1] * share[None, :, None]
-
-    def _cells(self, image: np.ndarray, kind: np.ndarray):
-        across, down = CELL_SAMPLES
-        if image.shape[:2] != self.sample[::-1]:
-            surface = pygame.surfarray.make_surface((np.sqrt(np.clip(image / LIGHT_RANGE, 0, 1)) * 255 + 0.5).astype(np.uint8).transpose(1, 0, 2))
-            surface = pygame.transform.smoothscale(surface, self.sample)
-            image = LIGHT_RANGE * (pygame.surfarray.array3d(surface).transpose(1, 0, 2).astype(np.float32) / 255.0) ** 2
-        blocks = image.reshape(self.rows, down, self.cols, across, 3).transpose(0, 2, 1, 3, 4)
-        row = ((np.arange(self.sample[1]) + 0.5) * kind.shape[0] / self.sample[1]).astype(np.int64)
-        col = ((np.arange(self.sample[0]) + 0.5) * kind.shape[1] / self.sample[0]).astype(np.int64)
-        kind = kind[row[:, None], col].reshape(self.rows, down, self.cols, across).max(axis=(1, 3))
-        return blocks.reshape(self.rows, self.cols, down * across, 3), kind
-
-    def _characters(self, blocks: np.ndarray, kind: np.ndarray):
-        color = blocks.mean(axis=2)
-        char = np.take_along_axis(self.letters, kind[None].astype(np.int64), axis=0)[0]
-        char[color.max(axis=2) < DARKEST_LETTER] = self.blank
-        level = np.maximum(color @ LUMA, 1e-4)
-        around = box_blur(box_blur(np.pad(level, 1, mode="edge"), 1, 0), 1, 1)[1:-1, 1:-1]
-        color = color * np.clip(1 + SHARPNESS * (1 - around / level), 0.65, 1.5)[..., None]
-        front = self._expose(color)
-        back = front * CELL_FILL
-        light = blocks @ LUMA
-        low, high = light.min(axis=2), light.max(axis=2)
-        edge = np.flatnonzero(((high - low) > np.maximum(EDGE_CONTRAST, EDGE_SHARE * high)).ravel())
-        block, light = blocks.reshape(-1, *blocks.shape[2:])[edge], light.reshape(-1, light.shape[2])[edge]
-        low, high = low.ravel()[edge, None], high.ravel()[edge, None]
-        share = (light - low) / (high - low)
-        match = (share - share.mean(axis=1, keepdims=True)) @ self.edge_shapes
-        star = kind.ravel()[edge] == SPARK_M
-        char.reshape(-1)[edge] = np.where(star, char.ravel()[edge], self.edge_codes[np.argmax(match, axis=1)])
-        bright = (block * (share ** 2)[..., None]).sum(axis=1) / (share ** 2).sum(axis=1, keepdims=True)
-        dark = (block * ((1 - share) ** 2)[..., None]).sum(axis=1) / ((1 - share) ** 2).sum(axis=1, keepdims=True)
-        front.reshape(-1, 3)[edge] = self._expose(bright * EDGE_LIGHT)
-        back.reshape(-1, 3)[edge] = self._expose(dark + (block.mean(axis=1) - dark) * EDGE_FILL) * CELL_FILL
-        return char, front, back
-
-    @staticmethod
-    def _expose(color: np.ndarray) -> np.ndarray:
-        gray = (color @ LUMA)[..., None]
-        color = np.maximum(gray + (color - gray) * VIVID, 0) * BRIGHTNESS
-        peak = np.maximum(color.max(axis=-1, keepdims=True), 1e-6)
-        shown = np.where(peak > 0.75, 1 - 0.25 * np.exp(-(np.maximum(peak, 0.75) - 0.75) / 0.25), peak)
-        color = color * (shown / peak)
-        return color + (shown - color) * 0.35 * smoothstep(1.2, 3.0, peak)
-
-    def _layer(self, color: np.ndarray) -> pygame.Surface:
-        pixels = (np.clip(color, 0, 1) * 255 + 0.5).astype(np.uint8).transpose(1, 0, 2)
-        return pygame.transform.scale(pygame.surfarray.make_surface(pixels), self.grid_size).convert(self.canvas)
-
-    def draw(self) -> pygame.Surface:
-        image, kind, spikes, scent = self.scene.render()
-        glow = self._bloom(image)
-        char, front, back = self._characters(*self._cells(image + GLOW_TINT * glow, kind))
-        ink = self.atlas[char.T].transpose(0, 2, 1, 3).reshape(self.grid_size)
-        mask = pygame.Surface(self.grid_size, 0, 32)
-        pygame.surfarray.blit_array(mask, ink)
-        letters = self._layer(front)
-        letters.blit(mask, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
-        pygame.surfarray.blit_array(mask, 0xFFFFFF - ink)
-        ground = self._layer(back)
-        ground.blit(mask, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
-        letters.blit(ground, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
-        light = pygame.surfarray.make_surface((np.clip(glow, 0, 1) * 255 + 0.5).astype(np.uint8).transpose(1, 0, 2))
-        self.canvas.fill(BACKGROUND)
-        self.canvas.blit(pygame.transform.smoothscale(light, self.grid_size), (0, 0))
-        self.canvas.blit(letters, (0, 0), special_flags=pygame.BLEND_RGB_MAX)
-        self._draw_hud(spikes, scent, int((char != self.blank).sum()))
-        return self.canvas
-
-    def _draw_hud(self, spikes: int, scent: float, letters: int) -> None:
-        font, margin = self.hud_font, round(HUD_MARGIN * self.k)
-        line = round(font.get_linesize() * 1.25)
-        lines = ((USERNAME, HUD_COLOR),
-                 (f"lavender spikes {spikes:3d}   scent {scent:4.0%}", HUD_DIM),
-                 (f"letters {letters:,}", HUD_DIM))
-        top = self.size[1] - margin - line * len(lines)
-        for i, (text, color) in enumerate(lines):
-            self.canvas.blit(font.render(text, True, color), (margin, top + i * line))
-
-
-def show(image: pygame.Surface) -> None:
-    desk_w, desk_h = pygame.display.get_desktop_sizes()[0]
-    fit = min(1.0, desk_w * 0.95 / image.get_width(), desk_h * 0.88 / image.get_height())
-    size = (round(image.get_width() * fit), round(image.get_height() * fit))
-    window = pygame.display.set_mode(size)
-    window.blit(pygame.transform.smoothscale(image, size), (0, 0))
-    pygame.display.flip()
-    while True:
-        event = pygame.event.wait()
-        if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
-            return
+    luma = hdr @ LUMA
+    for r in range(rows):
+        y = r * cell_h
+        row_luma = luma[y:y + cell_h]
+        row_hdr = hdr[y:y + cell_h]
+        row_kind = kind[y:y + cell_h]
+        word = WORDS.get(int(np.bincount(row_kind.ravel()).argmax())) if r % 7 == 0 else None
+        for c in range(cols):
+            x = c * cell_w
+            val = float(row_luma[:, x:x + cell_w].mean())
+            if val < DARKEST_LETTER:
+                continue
+            col = row_hdr[:, x:x + cell_w].mean(axis=(0, 1))
+            col = np.clip(col * (1.0 + (VIVID - 1.0) * 0.5), 0.0, 1.0)
+            rgb = tuple(int(v * 255) for v in col)
+            k = int(row_kind[:, x:x + cell_w].mean())
+            if word and c < len(word):
+                ch = word[c]
+            elif k in (STEM_M, WRAP_M, TWINE_M, TAG_M):
+                ch = EDGE_CHARS[(r * 13 + c * 7) % len(EDGE_CHARS)]
+            else:
+                idx = min(len(ramp) - 1, int(val / LIGHT_RANGE * len(ramp) * 2.2))
+                ch = ramp[idx]
+            glyph = glyphs[ch].copy()
+            glyph.fill(rgb, special_flags=pygame.BLEND_RGBA_MULT)
+            out.blit(glyph, (x, y))
+    return out
 
 
 def main() -> None:
-    os.environ.setdefault("SDL_WINDOWS_DPI_AWARENESS", "permonitorv2")
     pygame.init()
-    try:
-        pygame.display.set_mode((1, 1), pygame.HIDDEN)
-        print("Görsel çiziliyor...")
-        image = Painter(WIDTH, HEIGHT).draw()
-        path = Path(__file__).with_suffix(".png")
-        pygame.image.save(image, str(path))
-        print(f"Kaydedildi: {path}")
-        pygame.display.set_caption(f"{path.name} - kapatmak için Esc")
-        show(image)
-    finally:
-        pygame.quit()
+    pygame.font.init()
+    screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    pygame.display.set_caption(f"ASCII Bouquet - {USERNAME}")
+
+    scene = Scene(WIDTH, HEIGHT)
+    hdr, kind = scene.render_hdr()
+    glyph_font = load_font(max(8, round(CHAR_SIZE)))
+    hud_font = load_font(HUD_SIZE)
+    canvas = render_ascii_surface(hdr, kind, glyph_font)
+
+    hud_text = hud_font.render(f"@{USERNAME}", True, HUD_COLOR)
+    hud_dim = hud_font.render("ESC quit  |  S save", True, HUD_DIM)
+    canvas.blit(hud_text, (HUD_MARGIN, HEIGHT - HUD_MARGIN - hud_text.get_height()))
+    canvas.blit(hud_dim, (WIDTH - HUD_MARGIN - hud_dim.get_width(), HEIGHT - HUD_MARGIN - hud_dim.get_height()))
+
+    clock = pygame.time.Clock()
+    running = True
+    while running:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    running = False
+                elif event.key == pygame.K_s:
+                    out_path = Path(os.environ.get("OUTPUT", "bouquet_ascii.png"))
+                    pygame.image.save(canvas, str(out_path))
+        screen.blit(canvas, (0, 0))
+        pygame.display.flip()
+        clock.tick(30)
+    pygame.quit()
 
 
 if __name__ == "__main__":
