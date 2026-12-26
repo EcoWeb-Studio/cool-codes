@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D Multilingual Love Heart</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background-color: #000000;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      font-family: Consolas, "JetBrains Mono", "Courier New", Menlo, monospace;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+
+    canvas:active {
+      cursor: grabbing;
+    }
+
+    /* Minimal subtle HUD in bottom-left */
+    #hud {
+      position: fixed;
+      left: max(18px, env(safe-area-inset-left, 18px));
+      bottom: max(20px, env(safe-area-inset-bottom, 20px));
+      pointer-events: none;
+      line-height: 1.45;
+      letter-spacing: 0.02em;
+      font-size: clamp(11px, 2.8vw, 13px);
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+      z-index: 10;
+    }
+
+    #hud .hud-user {
+      color: rgb(190, 190, 190);
+      font-weight: 500;
+    }
+
+    #hud .hud-dim {
+      color: rgb(130, 130, 130);
+    }
+
+    /* Unobtrusive play/pause toggle button for mobile */
+    #toggle-btn {
+      position: fixed;
+      top: max(16px, env(safe-area-inset-top, 16px));
+      right: max(16px, env(safe-area-inset-right, 16px));
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 120, 200, 0.28);
+      background: rgba(18, 10, 16, 0.55);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: #ffaae1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 20;
+      transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #toggle-btn:hover {
+      border-color: rgba(255, 170, 225, 0.65);
+      background: rgba(40, 18, 32, 0.7);
+    }
+
+    #toggle-btn:active {
+      transform: scale(0.92);
+    }
+
+    #toggle-btn svg {
+      width: 16px;
+      height: 16px;
+      fill: currentColor;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <button id="toggle-btn" aria-label="Pause or resume rotation" title="Pause / Resume (Space or Double-tap)">
+    <!-- Pause icon (default since auto-rotation starts playing) -->
+    <svg id="icon-pause" viewBox="0 0 24 24">
+      <rect x="6" y="4" width="4" height="16" rx="1.2"></rect>
+      <rect x="14" y="4" width="4" height="16" rx="1.2"></rect>
+    </svg>
+    <!-- Play icon -->
+    <svg id="icon-play" viewBox="0 0 24 24" style="display: none;">
+      <path d="M7 4.8v14.4c0 .8.9 1.3 1.6.9l11.2-7.2c.6-.4.6-1.4 0-1.8L8.6 3.9c-.7-.4-1.6.1-1.6.9z"></path>
+    </svg>
+  </button>
+
+  <div id="hud">
+    <div class="hud-user">diamondart.dev</div>
+    <div class="hud-dim" id="hud-rot">rotation 142.16°&nbsp;&nbsp;&nbsp;glow 80%</div>
+    <div class="hud-dim" id="hud-stats">languages 28&nbsp;&nbsp;&nbsp;words 0</div>
+  </div>
+
+  <script>
+    (() => {
+      // --- Configuration matching the original Python design ---
+      const INITIAL_TURN_DEG = 142.16;
+      const AUTO_SPEED_DEG_PER_SEC = 30.0;
+      const GLOW_PERCENT = 80;
+      const GLOW_ALPHA = 0.8;
+
+      const THICKNESS = 0.24;
+      const CAMERA_DISTANCE = 4.5;
+      const DEPTH_DIM = 0.8;
+      const BACK_DIM = 0.06;
+      const BACK_FADE_LO = -0.35;
+      const BACK_FADE_HI = 0.2;
+      const MIN_SQUASH = 0.55;
+      const EDGE_SOFT = 0.26;
+      const EDGE_DIM = 0.75;
+      const BRIGHTNESS = 1.25;
+
+      const TEXT_LAYERS = 2;
+      const LAYER_SINK = 0.05;
+      const LAYER_LIGHT = 0.42;
+      const LINE_SPACING = 0.064;
+      const ROW_MARGIN = -0.02;
+      const PHRASE_GAP = -0.012;
+      const RIM_SPACING = 0.095;
+      const RIM_INSET = 0.02;
+      const RIM_SIZE = 0.82;
+      const RIM_LIGHT = 0.9;
+
+      const AMBIENT_STARS = 76;
+      const GLITTER_STARS = 180;
+      const GLITTER_SHARPNESS = 10;
+
+      // Exact 28 multilingual phrases
+      const PHRASES = [
+        "I love you",
+        "Te amo",
+        "Je t'aime",
+        "Ti amo",
+        "Ich liebe dich",
+        "Eu te amo",
+        "Amo te",
+        "Σ' αγαπώ",
+        "Я тебя люблю",
+        "愛してる",
+        "사랑해요",
+        "我爱你",
+        "أحبك",
+        "אני אוהב אותך",
+        "मैं तुमसे प्यार करता हूँ",
+        "ฉันรักคุณ",
+        "Ik hou van jou",
+        "Jag älskar dig",
+        "Kocham cię",
+        "Səni sevirəm",
+        "Nakupenda",
+        "Rakastan sinua",
+        "Te iubesc",
+        "Szeretlek",
+        "Ég elska þig",
+        "Is breá liom thú",
+        "Я тебе кохаю",
+        "Anh yêu em"
+      ];
+
+      // System sans-serif fallback font stack supporting all 28 scripts
+      const FONT_STACK =
+        '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Sans CJK SC", "Yu Gothic", "Malgun Gothic", "Microsoft YaHei", "Nirmala UI", "Leelawadee UI", "DejaVu Sans", sans-serif';
+
+      // Key light normalized
+      const rawKey = [-0.45, 0.55, 0.70];
+      const keyLen = Math.hypot(rawKey[0], rawKey[1], rawKey[2]);
+      const KEY_LIGHT = [rawKey[0] / keyLen, rawKey[1] / keyLen, rawKey[2] / keyLen];
+
+      // --- Seeded PRNG (Mulberry32) for deterministic layout ---
+      function createRng(seed) {
+        let a = seed >>> 0;
+        return () => {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function smoothstep(lo, hi, x) {
+        const t = Math.max(0, Math.min(1, (x - lo) / (hi - lo)));
+        return t * t * (3 - 2 * t);
+      }
+
+      // --- Parametric Heart Curve (normalized & smoothed) ---
+      function buildHeartOutline(samples = 420) {
+        const raw = [];
+        for (let i = 0; i < samples; i++) {
+          const t = (i / samples) * Math.PI * 2;
+          const x = Math.pow(Math.sin(t), 3);
+          const y = (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 16;
+          raw.push({ x, y });
+        }
+
+        // Light cyclic smoothing pass to soften sharp cusp slightly
+        const smoothed = [];
+        const radius = 3;
+        for (let i = 0; i < samples; i++) {
+          let sx = 0, sy = 0, wsum = 0;
+          for (let k = -radius; k <= radius; k++) {
+            const idx = (i + k + samples) % samples;
+            const w = Math.exp(-(k * k) / 4.5);
+            sx += raw[idx].x * w;
+            sy += raw[idx].y * w;
+            wsum += w;
+          }
+          smoothed.push({ x: sx / wsum, y: sy / wsum });
+        }
+
+        let maxAbsX = 0, minY = Infinity, maxY = -Infinity;
+        for (const p of smoothed) {
+          if (Math.abs(p.x) > maxAbsX) maxAbsX = Math.abs(p.x);
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+        }
+        const scale = 1.0 / maxAbsX;
+        const midY = 0.5 * (minY + maxY);
+        return smoothed.map((p) => ({ x: p.x * scale, y: (p.y - midY) * scale }));
+      }
+
+      function edgeDistance(outline, x, y) {
+        let minD2 = Infinity;
+        for (let i = 0; i < outline.length; i += 2) {
+          const dx = x - outline[i].x;
+          const dy = y - outline[i].y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < minD2) minD2 = d2;
+        }
+        return Math.sqrt(minD2);
+      }
+
+      function heartDepth(outline, x, y) {
+        const d = edgeDistance(outline, x, y);
+        return THICKNESS * Math.sqrt(Math.max(0, Math.min(1, d / 0.55)));
+      }
+
+      function surfaceNormal(outline, x, y, side) {
+        const step = 0.025;
+        const dx = (heartDepth(outline, x + step, y) - heartDepth(outline, x - step, y)) / (2 * step);
+        const dy = (heartDepth(outline, x, y + step) - heartDepth(outline, x, y - step)) / (2 * step);
+        const nx = -side * dx;
+        const ny = -side * dy;
+        const nz = side;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        return [nx / len, ny / len, nz / len];
+      }
+
+      function rowSegments(outline, y, margin) {
+        const xs = [];
+        const n = outline.length;
+        for (let i = 0; i < n; i++) {
+          const a = outline[i];
+          const b = outline[(i + 1) % n];
+          if ((a.y - y) * (b.y - y) < 0) {
+            const share = (y - a.y) / (b.y - a.y);
+            xs.push(a.x + share * (b.x - a.x));
+          }
+        }
+        xs.sort((u, v) => u - v);
+        const segs = [];
+        for (let k = 0; k < xs.length - 1; k += 2) {
+          const lo = xs[k] + margin;
+          const hi = xs[k + 1] - margin;
+          if (hi > lo) segs.push([lo, hi]);
+        }
+        return segs;
+      }
+
+      // --- Measure phrases using an offscreen context ---
+      function measurePhraseWidths(baseSizePx) {
+        const mCanvas = document.createElement("canvas");
+        const mCtx = mCanvas.getContext("2d");
+        mCtx.font = `500 ${baseSizePx}px ${FONT_STACK}`;
+        return PHRASES.map((text) => mCtx.measureText(text).width / baseSizePx);
+      }
+
+      // --- Build 3D Heart Text Items + Stars ---
+      function buildHeartData() {
+        const rng = createRng(14);
+        const outline = buildHeartOutline(420);
+        const relWidths = measurePhraseWidths(100); // width relative to font height
+        const unitSize = 0.056; // normalized font height relative to heart half-width
+
+        let minY = Infinity, maxY = -Infinity;
+        for (const p of outline) {
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+        }
+
+        const faceItems = [];
+        for (let layer = 0; layer < TEXT_LAYERS; layer++) {
+          const offset = layer / TEXT_LAYERS;
+          const depthFactor = 0.98 - LAYER_SINK * layer;
+          const lightFactor = Math.pow(LAYER_LIGHT, layer);
+          let y = maxY - LINE_SPACING * (0.75 + offset);
+
+          while (y > minY + LINE_SPACING * 0.5) {
+            const centerDepth = heartDepth(outline, 0, y);
+            const swell = CAMERA_DISTANCE / (CAMERA_DISTANCE - centerDepth);
+            const segs = rowSegments(outline, y, ROW_MARGIN);
+
+            for (const [lo, hi] of segs) {
+              const roomSize = unitSize * swell;
+              const gap = PHRASE_GAP * roomSize;
+              const chosen = [];
+              let used = 0;
+              let prev = -1;
+
+              for (let tries = 0; tries < 24; tries++) {
+                const remaining = hi - lo - used - gap * (chosen.length + 1);
+                const fits = [];
+                for (let p = 0; p < PHRASES.length; p++) {
+                  if (p !== prev && relWidths[p] * roomSize <= remaining) {
+                    fits.push(p);
+                  }
+                }
+                if (fits.length === 0) break;
+                const pick = fits[Math.floor(rng() * fits.length)];
+                chosen.push(pick);
+                used += relWidths[pick] * roomSize;
+                prev = pick;
+              }
+
+              if (chosen.length > 0) {
+                const spare = (hi - lo - used) / (chosen.length + 1);
+                let x = lo + spare;
+                for (const pIdx of chosen) {
+                  const w = relWidths[pIdx] * roomSize;
+                  faceItems.push({
+                    x: x + w / 2,
+                    y,
+                    phraseIdx: pIdx,
+                    depthFactor,
+                    light: lightFactor
+                  });
+                  x += w + spare;
+                }
+              }
+            }
+            y -= LINE_SPACING * swell;
+          }
+        }
+
+        const words = [];
+        // Front & Back faces (mirrored X for symmetry on back)
+        for (const item of faceItems) {
+          const d = heartDepth(outline, item.x, item.y) * item.depthFactor;
+          const soft = EDGE_DIM + (1 - EDGE_DIM) * smoothstep(0, EDGE_SOFT, edgeDistance(outline, item.x, item.y));
+
+          // Front
+          words.push({
+            text: PHRASES[item.phraseIdx],
+            x: item.x,
+            y: item.y,
+            z: d,
+            n: surfaceNormal(outline, item.x, item.y, 1),
+            size: unitSize,
+            light: item.light,
+            soft
+          });
+
+          // Back
+          words.push({
+            text: PHRASES[item.phraseIdx],
+            x: -item.x,
+            y: item.y,
+            z: -d,
+            n: surfaceNormal(outline, -item.x, item.y, -1),
+            size: unitSize,
+            light: item.light,
+            soft
+          });
+        }
+
+        // Rim phrases along the heart edge
+        const nOut = outline.length;
+        let arcLen = 0;
+        let nextPick = 0;
+        for (let i = 0; i < nOut; i++) {
+          const p = outline[i];
+          const prev = outline[(i - 1 + nOut) % nOut];
+          const next = outline[(i + 1) % nOut];
+          arcLen += Math.hypot(p.x - prev.x, p.y - prev.y);
+          if (arcLen >= nextPick) {
+            nextPick += RIM_SPACING;
+            if (p.x > RIM_SPACING * 0.5) {
+              const tx = next.x - prev.x;
+              const ty = next.y - prev.y;
+              let nx = ty, ny = -tx;
+              const nlen = Math.hypot(nx, ny) || 1;
+              nx /= nlen;
+              ny /= nlen;
+              if (nx * p.x + ny * p.y < 0) {
+                nx = -nx;
+                ny = -ny;
+              }
+              const rx = p.x - nx * RIM_INSET;
+              const ry = p.y - ny * RIM_INSET;
+              const pIdx = Math.floor(rng() * PHRASES.length);
+              const soft = EDGE_DIM + (1 - EDGE_DIM) * smoothstep(0, EDGE_SOFT, edgeDistance(outline, rx, ry));
+
+              words.push({
+                text: PHRASES[pIdx],
+                x: rx,
+                y: ry,
+                z: 0,
+                n: [nx, ny, 0],
+                size: unitSize * RIM_SIZE,
+                light: RIM_LIGHT,
+                soft
+              });
+              words.push({
+                text: PHRASES[pIdx],
+                x: -rx,
+                y: ry,
+                z: 0,
+                n: [-nx, ny, 0],
+                size: unitSize * RIM_SIZE,
+                light: RIM_LIGHT,
+                soft
+              });
+            }
+          }
+        }
+
+        // Build ambient halo stars + surface glitter sparkles
+        const stars = [];
+        const halfAmbient = Math.floor(AMBIENT_STARS / 2);
+        for (let i = 0; i < halfAmbient; i++) {
+          const p = outline[Math.floor(rng() * nOut)];
+          const spread = 1.06 + rng() * 0.28;
+          const z = (rng() - 0.5) * 1.4;
+          const baseLight = 0.8 * Math.pow(Math.sin(Math.PI * rng()), 8);
+          const phase = rng() * Math.PI * 2;
+          const twinkleSpeed = 1.2 + rng() * 2.2;
+          stars.push({ x: p.x * spread, y: p.y * spread, z, light: baseLight, phase, twinkleSpeed, isGlitter: false });
+          stars.push({ x: -p.x * spread, y: p.y * spread, z: -z, light: baseLight, phase: phase + 1.1, twinkleSpeed, isGlitter: false });
+        }
+
+        const halfGlitter = Math.floor(GLITTER_STARS / 2);
+        for (let i = 0; i < halfGlitter; i++) {
+          const src = words[Math.floor(rng() * Math.min(words.length, faceItems.length * 2))];
+          const gx = src.x + src.n[0] * 0.03 + (rng() - 0.5) * 0.14;
+          const gy = src.y + src.n[1] * 0.03;
+          const gz = src.z + src.n[2] * 0.03;
+          const baseLight = Math.pow(Math.sin(Math.PI * rng()), GLITTER_SHARPNESS * 1.4);
+          const phase = rng() * Math.PI * 2;
+          const twinkleSpeed = 2.0 + rng() * 3.5;
+          stars.push({ x: gx, y: gy, z: gz, light: baseLight, phase, twinkleSpeed, isGlitter: true });
+          stars.push({ x: -gx, y: gy, z: -gz, light: baseLight, phase: phase + 0.7, twinkleSpeed, isGlitter: true });
+        }
+
+        return { words, stars };
+      }
+
+      // --- Pre-render a crisp 4-point star sparkle sprite (#ffecf8) ---
+      function createSparkleSprite(size = 96) {
+        const sCanvas = document.createElement("canvas");
+        sCanvas.width = size;
+        sCanvas.height = size;
+        const sCtx = sCanvas.getContext("2d");
+        const img = sCtx.createImageData(size, size);
+        const data = img.data;
+
+        for (let iy = 0; iy < size; iy++) {
+          const y = (iy / (size - 1)) * 2 - 1;
+          for (let ix = 0; ix < size; ix++) {
+            const x = (ix / (size - 1)) * 2 - 1;
+            const rayX = Math.pow(Math.max(0, 1 - Math.abs(x)), 2.3) * Math.exp(-Math.pow(y / 0.085, 2));
+            const rayY = Math.pow(Math.max(0, 1 - Math.abs(y)), 2.3) * Math.exp(-Math.pow(x / 0.085, 2));
+            const core = Math.exp(-(x * x + y * y) / 0.015);
+            const v = Math.min(1, Math.max(rayX, rayY) + core);
+
+            const idx = (iy * size + ix) * 4;
+            data[idx] = 255;
+            data[idx + 1] = 236;
+            data[idx + 2] = 248;
+            data[idx + 3] = Math.round(v * 255);
+          }
+        }
+        sCtx.putImageData(img, 0, 0);
+        return sCanvas;
+      }
+
+      // --- Canvas & Bloom Setup ---
+      const canvas = document.getElementById("scene");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      // Offscreen low-res canvas for fast neon pink bloom halo
+      const bloomCanvas = document.createElement("canvas");
+      const bloomCtx = bloomCanvas.getContext("2d");
+      const tintCanvas = document.createElement("canvas");
+      const tintCtx = tintCanvas.getContext("2d");
+
+      const sparkleSprite = createSparkleSprite(96);
+      const { words, stars } = buildHeartData();
+
+      // HUD refs
+      const hudRot = document.getElementById("hud-rot");
+      const hudStats = document.getElementById("hud-stats");
+      const toggleBtn = document.getElementById("toggle-btn");
+      const iconPause = document.getElementById("icon-pause");
+      const iconPlay = document.getElementById("icon-play");
+
+      let viewW = 0, viewH = 0, dpr = 1;
+      let heartUnit = 1, focal = 1, centerX = 0, centerY = 0;
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Fit heart cleanly on both portrait phones and landscape desktops
+        heartUnit = Math.min(viewW * 0.44, viewH * 0.36);
+        focal = heartUnit * CAMERA_DISTANCE;
+        centerX = viewW * 0.5;
+        centerY = viewH * 0.47;
+
+        // Low-res bloom buffers (fast on mobile)
+        const bw = Math.max(64, Math.round(viewW / 6));
+        const bh = Math.max(64, Math.round(viewH / 6));
+        bloomCanvas.width = bw;
+        bloomCanvas.height = bh;
+        tintCanvas.width = bw;
+        tintCanvas.height = bh;
+      }
+
+      window.addEventListener("resize", resize);
+      resize();
+
+      // --- Interaction & Animation State ---
+      let yaw = (INITIAL_TURN_DEG * Math.PI) / 180;
+      let autoRotate = true;
+      let dragging = false;
+      let lastX = 0;
+      let lastMoveTime = 0;
+      let velocity = 0; // rad/s inertia
+      let lastTapTime = 0;
+      let lastFrameTime = performance.now();
+      let elapsed = 0;
+
+      function updatePlayPauseUI() {
+        iconPause.style.display = autoRotate ? "block" : "none";
+        iconPlay.style.display = autoRotate ? "none" : "block";
+      }
+
+      function toggleAutoRotate() {
+        autoRotate = !autoRotate;
+        updatePlayPauseUI();
+      }
+
+      toggleBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleAutoRotate();
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          toggleAutoRotate();
+        }
+      });
+
+      // Pointer drag (works seamlessly for touch & mouse)
+      canvas.addEventListener("pointerdown", (e) => {
+        const now = performance.now();
+        if (now - lastTapTime < 280) {
+          toggleAutoRotate();
+          lastTapTime = 0;
+        } else {
+          lastTapTime = now;
+        }
+        dragging = true;
+        lastX = e.clientX;
+        lastMoveTime = now;
+        velocity = 0;
+        canvas.setPointerCapture(e.pointerId);
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const now = performance.now();
+        const dx = e.clientX - lastX;
+        const dt = Math.max(0.004, (now - lastMoveTime) / 1000);
+        const deltaYaw = dx * 0.0075;
+        yaw += deltaYaw;
+        velocity = deltaYaw / dt;
+        lastX = e.clientX;
+        lastMoveTime = now;
+      });
+
+      function endDrag(e) {
+        if (!dragging) return;
+        dragging = false;
+        try {
+          canvas.releasePointerCapture(e.pointerId);
+        } catch (_) {}
+      }
+
+      canvas.addEventListener("pointerup", endDrag);
+      canvas.addEventListener("pointercancel", endDrag);
+
+      // --- Render Loop ---
+      const drawList = new Array(words.length);
+
+      function render(now) {
+        const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+        lastFrameTime = now;
+        elapsed += dt;
+
+        if (!dragging) {
+          if (Math.abs(velocity) > 0.001) {
+            yaw += velocity * dt;
+            velocity *= Math.pow(0.08, dt); // smooth inertia damping
+          } else if (autoRotate) {
+            yaw += ((AUTO_SPEED_DEG_PER_SEC * Math.PI) / 180) * dt;
+          }
+        }
+
+        const c = Math.cos(yaw);
+        const s = Math.sin(yaw);
+
+        // Clear background
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // Project & shade words
+        let visibleCount = 0;
+        for (let i = 0; i < words.length; i++) {
+          const w = words[i];
+          const x = w.x * c + w.z * s;
+          const z = -w.x * s + w.z * c;
+          const y = w.y;
+
+          const depth = Math.max(CAMERA_DISTANCE - z, 0.6);
+          const zoom = focal / depth;
+          const relZoom = CAMERA_DISTANCE / depth;
+
+          const nx = w.n[0], ny = w.n[1], nz = w.n[2];
+          const facing = -nx * s + nz * c;
+          const tx = nx * c + nz * s;
+          const ndotl = Math.max(0, tx * KEY_LIGHT[0] + ny * KEY_LIGHT[1] + facing * KEY_LIGHT[2]);
+
+          const front = Math.max(0, Math.min(1, (z + 1.0) / 2.0));
+          let shade = (DEPTH_DIM + (1 - DEPTH_DIM) * Math.pow(front, 1.3)) * (0.72 + 0.28 * ndotl);
+          shade *= BACK_DIM + (1 - BACK_DIM) * smoothstep(BACK_FADE_LO, BACK_FADE_HI, facing);
+
+          const soft = 1.0 + (w.soft - 1.0) * c * c;
+          const value = Math.max(0, Math.min(1, shade * w.light * BRIGHTNESS * soft));
+
+          if (value > 0.03) {
+            const squash = MIN_SQUASH + (1 - MIN_SQUASH) * Math.abs(facing);
+            drawList[visibleCount++] = {
+              text: w.text,
+              sx: centerX + x * zoom,
+              sy: centerY - y * zoom,
+              z,
+              fontPx: Math.max(6, w.size * heartUnit * relZoom),
+              squash,
+              value
+            };
+          }
+        }
+
+        // Depth sort back-to-front
+        const active = drawList.slice(0, visibleCount);
+        active.sort((a, b) => a.z - b.z);
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        for (let i = 0; i < active.length; i++) {
+          const item = active[i];
+          const v = item.value;
+          const r = Math.round(255 * v);
+          const g = Math.round(170 * v);
+          const b = Math.round(225 * v);
+
+          ctx.save();
+          ctx.translate(item.sx, item.sy);
+          ctx.scale(item.squash, 1);
+          ctx.font = `500 ${item.fontPx.toFixed(1)}px ${FONT_STACK}`;
+          ctx.fillStyle = `rgb(${r},${g},${b})`;
+          ctx.fillText(item.text, 0, 0);
+          ctx.restore();
+        }
+
+        // Draw twinkling 4-point star sparkles with additive blending
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        for (let i = 0; i < stars.length; i++) {
+          const st = stars[i];
+          const x = st.x * c + st.z * s;
+          const z = -st.x * s + st.z * c;
+          const y = st.y;
+
+          const depth = Math.max(CAMERA_DISTANCE - z, 0.6);
+          const zoom = focal / depth;
+          const relZoom = CAMERA_DISTANCE / depth;
+          const sx = centerX + x * zoom;
+          const sy = centerY - y * zoom;
+
+          const front = Math.max(0, Math.min(1, (z + 1.3) / 2.6));
+          const twinkle = 0.45 + 0.55 * Math.sin(elapsed * st.twinkleSpeed + st.phase);
+          const val = Math.min(1, (st.isGlitter ? 1.45 : 1.15) * st.light * (0.35 + 0.65 * front) * (0.6 + 0.8 * twinkle));
+
+          if (val > 0.04) {
+            const size = (st.isGlitter ? 0.14 : 0.18) * heartUnit * relZoom * (0.65 + 0.55 * val);
+            ctx.globalAlpha = val;
+            ctx.drawImage(sparkleSprite, sx - size * 0.5, sy - size * 0.5, size, size);
+          }
+        }
+        ctx.restore();
+
+        // Fast neon pink bloom halo pass (#ff78c8) using offscreen low-res canvas
+        const bw = bloomCanvas.width;
+        const bh = bloomCanvas.height;
+        bloomCtx.globalCompositeOperation = "source-over";
+        bloomCtx.clearRect(0, 0, bw, bh);
+        bloomCtx.drawImage(canvas, 0, 0, viewW * dpr, viewH * dpr, 0, 0, bw, bh);
+
+        tintCtx.globalCompositeOperation = "source-over";
+        tintCtx.clearRect(0, 0, bw, bh);
+        tintCtx.drawImage(bloomCanvas, 0, 0);
+        tintCtx.globalCompositeOperation = "source-in";
+        tintCtx.fillStyle = "#ff78c8";
+        tintCtx.fillRect(0, 0, bw, bh);
+
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = GLOW_ALPHA * 0.52;
+        ctx.drawImage(tintCanvas, 0, 0, bw, bh, 0, 0, viewW, viewH);
+        ctx.globalAlpha = GLOW_ALPHA * 0.22;
+        ctx.drawImage(tintCanvas, 0, 0, bw, bh, -viewW * 0.025, -viewH * 0.025, viewW * 1.05, viewH * 1.05);
+        ctx.restore();
+
+        // Update minimal HUD
+        const deg = (((yaw * 180) / Math.PI) % 360 + 360) % 360;
+        const degStr = deg.toFixed(2).padStart(6, "0");
+        hudRot.textContent = `rotation ${degStr}°   glow ${GLOW_PERCENT}%`;
+        hudStats.textContent = `languages ${PHRASES.length}   words ${visibleCount}`;
+
+        requestAnimationFrame(render);
+      }
+
+      requestAnimationFrame(render);
+    })();
+  </script>
+</body>
+</html>
